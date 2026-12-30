@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Door</title>
+<style>
+  :root { --bg:#1f3a5f; --fg:#fff; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2.5vmin; text-align:center; padding:0 16px; box-sizing:border-box; }
+  #c { font-size:4.5vmin; opacity:.85; letter-spacing:.05em; text-transform:uppercase; }
+  #t { font-size:10vmin; font-weight:700; font-variant-numeric:tabular-nums; }
+  #q { width:64vmin; height:64vmin; background:#fff; border-radius:2.5vmin; padding:2vmin; box-sizing:border-box; }
+  #q svg { width:100%; height:100%; display:block; }
+  #h { font-size:4.5vmin; }
+  #bar { width:64vmin; height:1vmin; background:rgba(255,255,255,.2); border-radius:1vmin; overflow:hidden; }
+  #bar i { display:block; height:100%; background:#ffc400; width:100%; }
+  #err { display:none; font-size:5vmin; max-width:80vmin; }
+</style>
+</head>
+<body>
+  <div id="c"></div>
+  <div id="t"></div>
+  <div id="q" role="img" aria-label="Check-in QR code"></div>
+  <div id="bar"><i></i></div>
+  <div id="h">Scan with your phone camera to check in or out</div>
+  <div id="err"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+// Settings come after "#" in the link, so they never reach any server.
+const P = new URLSearchParams(location.hash.slice(1));
+const BOT = P.get('b'), KEY = P.get('k'), STEP = +(P.get('s') || 20), TZ = P.get('tz') || undefined;
+const $ = id => document.getElementById(id);
+$('c').textContent = P.get('c') || '';
+
+function fail(msg) {
+  $('q').style.display = $('bar').style.display = $('h').style.display = 'none';
+  $('err').style.display = 'block';
+  $('err').textContent = msg;
+}
+
+let cryptoKey, lastW = null;
+async function sig(w) {
+  const mac = await crypto.subtle.sign('HMAC', cryptoKey, new TextEncoder().encode(String(w)));
+  return [...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
+}
+
+async function draw() {
+  const now = Date.now() / 1000, w = Math.floor(now / STEP);
+  $('bar').firstChild.style.width = (100 * (1 - (now % STEP) / STEP)) + '%';
+  if (w === lastW) return;
+  lastW = w;
+  const qr = qrcode(0, 'M');
+  qr.addData(`https://t.me/${BOT}?start=d${w}_${await sig(w)}`);
+  qr.make();
+  $('q').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+}
+
+(async () => {
+  if (!BOT || !KEY) return fail('This door link is not complete. Ask the manager for the full link.');
+  if (!window.crypto || !crypto.subtle) return fail('Open this page with https:// in Chrome or Safari.');
+  if (typeof qrcode === 'undefined') return fail('No internet. Connect the tablet to Wi-Fi, then reload.');
+  cryptoKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  setInterval(() => {
+    $('t').textContent = new Date().toLocaleTimeString('en-GB', { timeZone: TZ });
+    draw();
+  }, 250);
+  // keep the screen awake where the browser allows it
+  try { if (navigator.wakeLock) { let l = await navigator.wakeLock.request('screen');
+    document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible') l = await navigator.wakeLock.request('screen'); }); } } catch (e) {}
+})();
+</script>
+</body>
+</html>
